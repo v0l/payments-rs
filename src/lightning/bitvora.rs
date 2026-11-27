@@ -121,6 +121,7 @@ impl LightningNode for BitvoraNode {
                                         payment_hash: invoice.payment_hash().encode_hex(),
                                         preimage: None,
                                         external_id: Some(body.data.lightning_invoice_id),
+                                        settle_index: None,
                                     },
                                     Err(e) => InvoiceUpdate::Error(format!(
                                         "Failed to parse invoice: {}",

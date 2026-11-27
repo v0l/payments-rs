@@ -25,6 +25,9 @@ pub trait LightningNode: Send + Sync {
         &self,
         from_payment_hash: Option<Vec<u8>>,
     ) -> Result<Pin<Box<dyn Stream<Item = InvoiceUpdate> + Send>>>;
+    async fn lookup_invoice(&self, _payment_hash: &[u8]) -> Result<InvoiceUpdate> {
+        Err(anyhow!("Invoice lookup is not supported by this node"))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -92,5 +95,6 @@ pub enum InvoiceUpdate {
         payment_hash: String,
         preimage: Option<String>,
         external_id: Option<String>,
+        settle_index: Option<u64>,
     },
 }

@@ -140,26 +140,110 @@ impl LightningNode for LndNode {
 
         let stream = stream.into_inner();
         Ok(Box::pin(stream.map(|i| match i {
-            Ok(m) => {
-                const SETTLED: i32 = InvoiceState::Settled as i32;
-                const CREATED: i32 = InvoiceState::Open as i32;
-                const CANCELED: i32 = InvoiceState::Canceled as i32;
-                let payment_hash = hex::encode(m.r_hash);
-                match m.state {
-                    SETTLED => InvoiceUpdate::Settled {
-                        payment_hash,
-                        preimage: Some(hex::encode(m.r_preimage)),
-                        external_id: None,
-                    },
-                    CREATED => InvoiceUpdate::Created {
-                        payment_hash,
-                        payment_request: m.payment_request,
-                    },
-                    CANCELED => InvoiceUpdate::Canceled { payment_hash },
-                    _ => InvoiceUpdate::Unknown { payment_hash },
-                }
-            }
+            Ok(m) => invoice_update(m),
             Err(e) => InvoiceUpdate::Error(e.to_string()),
         })))
+    }
+
+    async fn lookup_invoice(&self, payment_hash: &[u8]) -> Result<InvoiceUpdate> {
+        let mut client = self.client.clone();
+        let inv = client
+            .invoices()
+            .lookup_invoice_v2(LookupInvoiceMsg {
+                lookup_modifier: 0,
+                invoice_ref: Some(InvoiceRef::PaymentHash(payment_hash.to_vec())),
+            })
+            .await?;
+        Ok(invoice_update(inv.into_inner()))
+    }
+}
+
+fn invoice_update(m: Invoice) -> InvoiceUpdate {
+    const SETTLED: i32 = InvoiceState::Settled as i32;
+    const CREATED: i32 = InvoiceState::Open as i32;
+    const CANCELED: i32 = InvoiceState::Canceled as i32;
+    let payment_hash = hex::encode(m.r_hash);
+    match m.state {
+        SETTLED => InvoiceUpdate::Settled {
+            payment_hash,
+            preimage: Some(hex::encode(m.r_preimage)),
+            external_id: None,
+            settle_index: (m.settle_index != 0).then_some(m.settle_index),
+        },
+        CREATED => InvoiceUpdate::Created {
+            payment_hash,
+            payment_request: m.payment_request,
+        },
+        CANCELED => InvoiceUpdate::Canceled { payment_hash },
+        _ => InvoiceUpdate::Unknown { payment_hash },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settled(settle_index: u64) -> Invoice {
+        Invoice {
+            r_hash: vec![1u8; 32],
+            r_preimage: vec![2u8; 32],
+            state: InvoiceState::Settled as i32,
+            settle_index,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn settled_invoice_carries_settle_index() {
+        match invoice_update(settled(42)) {
+            InvoiceUpdate::Settled {
+                payment_hash,
+                preimage,
+                settle_index,
+                ..
+            } => {
+                assert_eq!(payment_hash, hex::encode([1u8; 32]));
+                assert_eq!(preimage, Some(hex::encode([2u8; 32])));
+                assert_eq!(settle_index, Some(42));
+            }
+            u => panic!("unexpected {:?}", u),
+        }
+    }
+
+    #[test]
+    fn zero_settle_index_is_unset() {
+        match invoice_update(settled(0)) {
+            InvoiceUpdate::Settled { settle_index, .. } => assert_eq!(settle_index, None),
+            u => panic!("unexpected {:?}", u),
+        }
+    }
+
+    #[test]
+    fn open_and_canceled_invoices_map_to_their_state() {
+        let open = Invoice {
+            state: InvoiceState::Open as i32,
+            payment_request: "lnbc1".to_string(),
+            ..Default::default()
+        };
+        assert!(matches!(
+            invoice_update(open),
+            InvoiceUpdate::Created { payment_request, .. } if payment_request == "lnbc1"
+        ));
+        let canceled = Invoice {
+            state: InvoiceState::Canceled as i32,
+            ..Default::default()
+        };
+        assert!(matches!(
+            invoice_update(canceled),
+            InvoiceUpdate::Canceled { .. }
+        ));
+        let accepted = Invoice {
+            state: InvoiceState::Accepted as i32,
+            ..Default::default()
+        };
+        assert!(matches!(
+            invoice_update(accepted),
+            InvoiceUpdate::Unknown { .. }
+        ));
     }
 }
