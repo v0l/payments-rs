@@ -35,6 +35,7 @@ pub enum Currency {
     ETH,
     /// Tether (USDT) on the Tron network
     USDTTRC,
+    XSL,
     /// Euro counted in milli-cents
     MEUR,
     /// US Dollar counted in milli-cents
@@ -53,7 +54,7 @@ pub enum Currency {
 
 impl Currency {
     /// Every supported currency.
-    pub const ALL: [Currency; 19] = [
+    pub const ALL: [Currency; 20] = [
         Currency::EUR,
         Currency::BTC,
         Currency::USD,
@@ -66,6 +67,7 @@ impl Currency {
         Currency::LTC,
         Currency::ETH,
         Currency::USDTTRC,
+        Currency::XSL,
         Currency::MEUR,
         Currency::MUSD,
         Currency::MGBP,
@@ -80,7 +82,12 @@ impl Currency {
     pub fn is_crypto(&self) -> bool {
         matches!(
             self,
-            Currency::BTC | Currency::XMR | Currency::LTC | Currency::ETH | Currency::USDTTRC
+            Currency::BTC
+                | Currency::XMR
+                | Currency::LTC
+                | Currency::ETH
+                | Currency::USDTTRC
+                | Currency::XSL
         )
     }
 
@@ -152,6 +159,7 @@ impl Display for Currency {
             Currency::LTC => write!(f, "LTC"),
             Currency::ETH => write!(f, "ETH"),
             Currency::USDTTRC => write!(f, "USDTTRC"),
+            Currency::XSL => write!(f, "XSL"),
             Currency::MEUR => write!(f, "MEUR"),
             Currency::MUSD => write!(f, "MUSD"),
             Currency::MGBP => write!(f, "MGBP"),
@@ -192,6 +200,7 @@ impl FromStr for Currency {
             "ltc" => Ok(Currency::LTC),
             "eth" => Ok(Currency::ETH),
             "usdttrc" => Ok(Currency::USDTTRC),
+            "xsl" => Ok(Currency::XSL),
             "meur" => Ok(Currency::MEUR),
             "musd" => Ok(Currency::MUSD),
             "mgbp" => Ok(Currency::MGBP),
@@ -330,6 +339,8 @@ mod tests {
         assert_eq!(Currency::LTC.to_string(), "LTC");
         assert_eq!(Currency::ETH.to_string(), "ETH");
         assert_eq!(Currency::USDTTRC.to_string(), "USDTTRC");
+        assert_eq!(Currency::XSL.to_string(), "XSL");
+        assert!(Currency::XSL.is_crypto());
     }
 
     #[test]

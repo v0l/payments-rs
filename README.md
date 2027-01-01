@@ -10,6 +10,7 @@ A Rust library for integrating with multiple payment providers, supporting both 
 | [Revolut](https://www.revolut.com/business) | Fiat | `method-revolut` |
 | [LND](https://github.com/lightningnetwork/lnd) | Lightning | `method-lnd` |
 | [LND](https://github.com/lightningnetwork/lnd) | On-chain (receive + send) | `method-lnd-onchain` |
+| [Scruple](https://github.com/scruple-money/scruple-electrum) | On-chain (receive only) | `method-scruple` |
 | [Bitvora](https://bitvora.com) | Lightning | `method-bitvora` _(deprecated)_ |
 
 ## Usage

@@ -110,6 +110,7 @@ async fn deposit_is_detected_and_confirmed() {
                     return Some(amount_msat);
                 }
                 ChainPaymentUpdate::Confirmed { .. } => {}
+                ChainPaymentUpdate::Reverted { txid, .. } => panic!("deposit {txid} reverted"),
                 ChainPaymentUpdate::Error(e) => panic!("chain error: {e}"),
             }
         }

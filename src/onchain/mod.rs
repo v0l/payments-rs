@@ -75,11 +75,15 @@ use std::pin::Pin;
 mod lnd;
 #[cfg(feature = "mock")]
 mod mock;
+#[cfg(feature = "method-scruple")]
+mod scruple;
 
 #[cfg(feature = "method-lnd-onchain")]
 pub use lnd::*;
 #[cfg(feature = "mock")]
 pub use mock::*;
+#[cfg(feature = "method-scruple")]
+pub use scruple::*;
 
 /// Number of milli-satoshis in a single satoshi.
 pub const MSAT_PER_SAT: u64 = 1000;
@@ -294,6 +298,11 @@ pub enum ChainPaymentUpdate {
         /// Caller's order reference (`label`), if the backend can attach one;
         /// `None` otherwise (e.g. LND). Correlate by `address` + `txid` instead.
         label: Option<String>,
+    },
+    Reverted {
+        address: String,
+        txid: String,
+        vout: u32,
     },
     /// An error occurred while watching the chain.
     Error(String),

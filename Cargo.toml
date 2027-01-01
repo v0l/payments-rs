@@ -1,6 +1,6 @@
 [package]
 name = "payments-rs"
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 description = "A Rust library for integrating with multiple payment providers (Stripe, Revolut, LND, Bitvora)"
 license = "MIT"
@@ -15,6 +15,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }
 default = ["method-lnd", "method-lnd-onchain", "method-bitvora", "method-revolut", "method-stripe", "tls-ring"]
 method-lnd = ["lightning", "dep:fedimint-tonic-lnd", "dep:hex", "dep:rustls"]
 method-lnd-onchain = ["onchain", "dep:fedimint-tonic-lnd", "dep:hex", "dep:rustls"]
+method-scruple = ["onchain", "json-api", "dep:tokio", "tokio/net", "tokio/rt", "tokio/sync", "tokio/time", "tokio/macros", "dep:tokio-tungstenite", "dep:bech32", "dep:hex"]
 # Bitvora is no longer operational and is retained only for backwards compatibility.
 method-bitvora = ["lightning", "json-api", "webhook", "dep:tokio-stream", "dep:hex"]
 method-revolut = ["fiat", "json-api", "webhook", "dep:chrono", "dep:hex"]
@@ -50,6 +51,8 @@ hmac = { version = "0.12", optional = true }
 sha2 = { version = "0.10", optional = true }
 chrono = { version = "0.4", optional = true, features = ["serde"] }
 lightning-invoice = { version = "0.34", optional = true }
+tokio-tungstenite = { version = "0.28", features = ["rustls-tls-native-roots"], optional = true }
+bech32 = { version = "0.11", optional = true }
 
 [dev-dependencies]
 env_logger = "0.11"
@@ -59,6 +62,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "proce
 name = "lnd_onchain"
 path = "examples/lnd_onchain_example.rs"
 required-features = ["method-lnd-onchain"]
+
+[[example]]
+name = "scruple"
+path = "examples/scruple_example.rs"
+required-features = ["method-scruple"]
 
 [[example]]
 name = "revolut"
