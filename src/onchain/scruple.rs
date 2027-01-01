@@ -321,19 +321,6 @@ impl ScrupleOnChainProvider {
         })
     }
 
-    pub async fn used_addresses(&self, addresses: &[ScrupleAddress]) -> Result<Vec<String>> {
-        ensure_synced(&self.config).await?;
-        let (mut client, _) = connect(&self.config).await?;
-        let mut used = Vec::new();
-        for a in addresses {
-            let page = client.history(&a.hash_hex(), 0, 1).await?;
-            if page.total > 0 {
-                used.push(a.to_string());
-            }
-        }
-        Ok(used)
-    }
-
     pub async fn last_used(&self, seed: &ScrupleSeed, gap: u32) -> Result<Option<u32>> {
         ensure_synced(&self.config).await?;
         let (mut client, _) = connect(&self.config).await?;

@@ -767,8 +767,6 @@ async fn status_usage_and_deposits_can_be_queried() {
         (st.height, st.synced, st.max_subscriptions),
         (100, true, 1000)
     );
-    let (a, b) = (ADDR_A.parse().unwrap(), ADDR_B.parse().unwrap());
-    assert_eq!(p.used_addresses(&[a, b]).await.unwrap(), vec![ADDR_A]);
     assert_eq!(
         p.deposits(&ADDR_A.parse().unwrap()).await.unwrap(),
         vec![ScrupleDeposit {
@@ -780,7 +778,11 @@ async fn status_usage_and_deposits_can_be_queried() {
         }]
     );
     stub.change(|c| c.synced = false);
-    assert!(p.used_addresses(&[]).await.is_err());
+    assert!(
+        p.last_used(&ScrupleSeed::generate().unwrap(), 20)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
