@@ -391,6 +391,66 @@ fn addresses_from_the_reference_wallet_round_trip() {
     assert!("regtest".parse::<ScrupleNetwork>().is_err());
 }
 
+const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art";
+
+const PHRASE_RECEIVE: [&str; 4] = [
+    "txsl1pwzaqg8q7czlenjd22m38w5a8qd90wnuhzkl7udtfvrp9vj8820cq5mvr7f",
+    "txsl1ppv8u2k820qezcj77ld3xyqh0rgrtclspgndfv3k4h5ax6z8cqz4swddfkc",
+    "txsl1pq63ts5dx4u8fvw422jcrgn2p3zxqxxctsn5kv6ugtlzzyuv3wssqgk7e3x",
+    "txsl1puykzs7vraxlm7x2vsvenxh6rcvsjyemd6u6s0jt47tt75uamkd6qy990m4",
+];
+
+#[test]
+fn derivation_matches_the_reference_wallet() {
+    let seed = ScrupleSeed::from_words(&format!("  {} ", PHRASE.to_uppercase())).unwrap();
+    assert_eq!(seed.words().as_str(), PHRASE);
+    for (n, expected) in PHRASE_RECEIVE.iter().enumerate() {
+        let a = seed
+            .receive_address(ScrupleNetwork::Testnet, n as u32)
+            .unwrap();
+        assert_eq!(a.to_string(), *expected);
+    }
+    assert!(
+        seed.receive_address(ScrupleNetwork::Testnet, u32::MAX)
+            .is_err()
+    );
+    assert_eq!(format!("{seed:?}"), "ScrupleSeed(redacted)");
+}
+
+#[test]
+fn a_generated_phrase_has_24_words_and_restores() {
+    let a = ScrupleSeed::generate().unwrap();
+    let b = ScrupleSeed::generate().unwrap();
+    assert_ne!(a.words().as_str(), b.words().as_str());
+    assert_eq!(a.words().split_whitespace().count(), 24);
+    let restored = ScrupleSeed::from_words(&a.words()).unwrap();
+    assert_eq!(
+        restored
+            .receive_address(ScrupleNetwork::Mainnet, 7)
+            .unwrap(),
+        a.receive_address(ScrupleNetwork::Mainnet, 7).unwrap()
+    );
+    let twelve = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+    for bad in ["", "secretword", twelve] {
+        let e = ScrupleSeed::from_words(bad).unwrap_err().to_string();
+        assert!(!e.contains("secretword") && !e.contains("abandon"), "{e}");
+    }
+}
+
+#[tokio::test]
+async fn recovery_scans_until_the_gap_is_unused() {
+    let stub = Stub::start().await;
+    let p = ScrupleOnChainProvider::new(config(&stub.url), MemStore::watching(&[])).unwrap();
+    let seed = ScrupleSeed::from_words(PHRASE).unwrap();
+    assert_eq!(p.last_used(&seed, 60).await.unwrap(), None);
+    for (txid, n) in [("a", 3), ("b", 55), ("c", 110), ("d", 200)] {
+        let a = seed.receive_address(ScrupleNetwork::Testnet, n).unwrap();
+        stub.pay(txid, &a.hash_hex(), 10_000, 90);
+    }
+    assert_eq!(p.last_used(&seed, 60).await.unwrap(), Some(110));
+    assert_eq!(p.last_used(&seed, 100).await.unwrap(), Some(200));
+}
+
 #[test]
 fn unusable_addresses_are_refused() {
     let typo = ADDR_A.replace("pcm9", "pcm8");

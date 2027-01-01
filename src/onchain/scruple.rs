@@ -4,11 +4,15 @@ use crate::onchain::{
 };
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use async_trait::async_trait;
+use bip39::{Language, Mnemonic};
 use futures::{SinkExt, Stream, StreamExt};
 use log::{debug, info, warn};
+use rand_chacha::ChaCha20Rng;
+use rand_core::{OsRng, RngCore, SeedableRng};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use sqisign_rs::Level1;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::{Display, Formatter};
 use std::pin::Pin;
@@ -20,6 +24,7 @@ use tokio::sync::{Notify, mpsc};
 use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use zeroize::Zeroizing;
 
 const SUBSCRIBE_ADDRESS: &str = "blockchain.address.subscribe";
 const SUBSCRIBE_HEADERS: &str = "blockchain.headers.subscribe";
@@ -29,6 +34,10 @@ const PROTOCOL_MAX_HISTORY_PAGE: usize = 1000;
 const MIN_BACKOFF: Duration = Duration::from_secs(1);
 const UPDATE_CHANNEL_SIZE: usize = 64;
 const SUPPORTED_ADDRESS_VERSIONS: [u8; 2] = [1, 2];
+const SINGLE_KEY_VERSION: u8 = 1;
+const SEED_WORDS: usize = 24;
+const SEED_ENTROPY_BYTES: usize = 32;
+const SCAN_BATCH: u32 = 50;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ScrupleNetwork {
@@ -126,6 +135,75 @@ impl Display for ScrupleAddress {
         let version = bech32::Fe32::try_from(self.version).map_err(|_| std::fmt::Error)?;
         let text = bech32::segwit::encode(hrp, version, &self.hash).map_err(|_| std::fmt::Error)?;
         f.write_str(&text)
+    }
+}
+
+#[derive(Clone)]
+pub struct ScrupleSeed {
+    mnemonic: Mnemonic,
+}
+
+impl std::fmt::Debug for ScrupleSeed {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ScrupleSeed(redacted)")
+    }
+}
+
+impl ScrupleSeed {
+    pub fn generate() -> Result<Self> {
+        let mut entropy = Zeroizing::new([0u8; SEED_ENTROPY_BYTES]);
+        OsRng
+            .try_fill_bytes(entropy.as_mut())
+            .map_err(|e| anyhow!("no randomness available: {e}"))?;
+        Ok(Self {
+            mnemonic: Mnemonic::from_entropy(entropy.as_ref())?,
+        })
+    }
+
+    pub fn from_words(words: &str) -> Result<Self> {
+        let words = Zeroizing::new(
+            words
+                .split_whitespace()
+                .map(str::to_lowercase)
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+        let mnemonic = Mnemonic::parse_in(Language::English, words.as_str())
+            .map_err(|_| anyhow!("invalid recovery phrase"))?;
+        ensure!(
+            mnemonic.word_count() == SEED_WORDS,
+            "the recovery phrase must have {SEED_WORDS} words"
+        );
+        Ok(Self { mnemonic })
+    }
+
+    pub fn words(&self) -> Zeroizing<String> {
+        Zeroizing::new(self.mnemonic.to_string())
+    }
+
+    pub fn receive_address(&self, network: ScrupleNetwork, n: u32) -> Result<ScrupleAddress> {
+        let index = n
+            .checked_mul(2)
+            .ok_or_else(|| anyhow!("Scruple derivation index overflow"))?;
+        let master = Zeroizing::new(self.mnemonic.to_seed(""));
+        Ok(derive_address(&master, network, index))
+    }
+}
+
+fn derive_address(master: &[u8; 64], network: ScrupleNetwork, index: u32) -> ScrupleAddress {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"scruple-hd-v1");
+    hasher.update(master);
+    hasher.update(&index.to_le_bytes());
+    let mut rng = ChaCha20Rng::from_seed(*hasher.finalize().as_bytes());
+    let (public, _) = sqisign_rs::generate::<Level1>(&mut rng);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"scruple-addr-v1");
+    hasher.update(public.to_bytes().as_slice());
+    ScrupleAddress {
+        network,
+        version: SINGLE_KEY_VERSION,
+        hash: *hasher.finalize().as_bytes(),
     }
 }
 
@@ -254,6 +332,36 @@ impl ScrupleOnChainProvider {
             }
         }
         Ok(used)
+    }
+
+    pub async fn last_used(&self, seed: &ScrupleSeed, gap: u32) -> Result<Option<u32>> {
+        ensure_synced(&self.config).await?;
+        let (mut client, _) = connect(&self.config).await?;
+        let master = Zeroizing::new(seed.mnemonic.to_seed(""));
+        let mut last = None;
+        let mut n = 0u32;
+        while n < last
+            .map_or(0, |l: u32| l.saturating_add(1))
+            .saturating_add(gap)
+        {
+            let network = self.config.network;
+            let keys = master.clone();
+            let batch = tokio::task::spawn_blocking(move || {
+                (n..n.saturating_add(SCAN_BATCH))
+                    .map(|i| (i, derive_address(&keys, network, i.saturating_mul(2))))
+                    .collect::<Vec<_>>()
+            })
+            .await?;
+            for (i, address) in batch {
+                if client.history(&address.hash_hex(), 0, 1).await?.total > 0 {
+                    last = Some(i);
+                }
+            }
+            n = n
+                .checked_add(SCAN_BATCH)
+                .context("Scruple derivation index overflow")?;
+        }
+        Ok(last)
     }
 
     pub async fn deposits(&self, address: &ScrupleAddress) -> Result<Vec<ScrupleDeposit>> {
